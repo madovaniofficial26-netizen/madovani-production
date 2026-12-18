@@ -57,7 +57,7 @@ function cat(x){
   (x==='oil'?O:S).forEach(v=>p.add(new Option(v,v)));
   calc();
 }
-function prod(){calc();}
+function prod(){if(c==='oil')restoreBagDraft();else calc();}
 function calc(){
   if(c==='oil'){
     const used=n('oi'),bag=n('bagWeight'),bal=bag-used,m=parseHM(runTimeHM.value);
@@ -79,31 +79,36 @@ document.querySelectorAll('input,select').forEach(e=>e.addEventListener('input',
 const get=()=>{try{return JSON.parse(localStorage.getItem('madovaniProductionApp')||'[]')}catch(e){return[]}};
 const put=a=>{localStorage.setItem('madovaniProductionApp',JSON.stringify(a));render()};
 
-const BAG_DRAFT_KEY='madovaniCurrentBagDraft';
+const BAG_DRAFTS_KEY='madovaniBagDraftsByProduct';
+function getBagDrafts(){try{return JSON.parse(localStorage.getItem(BAG_DRAFTS_KEY)||'{}')}catch(e){return {}}}
+function setBagDrafts(v){localStorage.setItem(BAG_DRAFTS_KEY,JSON.stringify(v))}
 function saveBagDraft(){
   if(c!=='oil')return;
   const bag=n('bagWeight');
   if(!p.value)return alert('Seed product चुनें।');
   if(!date.value)return alert('तारीख चुनें।');
   if(!bag)return alert('बोरी का कुल वजन डालें।');
-  const d={product:p.value,date:date.value,bagWeight:bag,notes:notes.value||'',savedAt:new Date().toISOString()};
-  localStorage.setItem(BAG_DRAFT_KEY,JSON.stringify(d));
-  bagDraftStatus.textContent='✓ बोरी सेव है: '+p.value.split(' / ')[0]+' • '+bag.toFixed(3)+' kg • '+date.value;
+  const drafts=getBagDrafts();
+  drafts[p.value]={product:p.value,date:date.value,bagWeight:bag,notes:notes.value||'',savedAt:new Date().toISOString()};
+  setBagDrafts(drafts);
+  bagDraftStatus.textContent='✓ '+p.value.split(' / ')[0]+' बोरी सेव है • '+bag.toFixed(3)+' kg • '+date.value;
   calc();
 }
 function restoreBagDraft(){
   try{
-    const d=JSON.parse(localStorage.getItem(BAG_DRAFT_KEY)||'null');
-    if(!d){bagDraftStatus.textContent='';return;}
-    if(O.includes(d.product))p.value=d.product;
+    const drafts=getBagDrafts(),d=drafts[p.value];
+    if(!d){bagWeight.value='';notes.value='';bagDraftStatus.textContent='इस product की कोई saved बोरी नहीं है।';calc();return;}
     if(d.date)date.value=d.date;
     if(d.bagWeight!=null)bagWeight.value=d.bagWeight;
     if(d.notes!=null)notes.value=d.notes;
-    bagDraftStatus.textContent='✓ बोरी सेव है: '+String(d.product||'').split(' / ')[0]+' • '+Number(d.bagWeight||0).toFixed(3)+' kg • '+(d.date||'');
+    bagDraftStatus.textContent='✓ '+String(d.product||'').split(' / ')[0]+' बोरी सेव है • '+Number(d.bagWeight||0).toFixed(3)+' kg • '+(d.date||'');
+    calc();
   }catch(e){bagDraftStatus.textContent='';}
 }
 function clearBagDraft(){
-  localStorage.removeItem(BAG_DRAFT_KEY);
+  const drafts=getBagDrafts();
+  delete drafts[p.value];
+  setBagDrafts(drafts);
   if(document.getElementById('bagDraftStatus'))bagDraftStatus.textContent='';
 }
 async function save(){
