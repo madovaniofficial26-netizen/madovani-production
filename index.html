@@ -26,11 +26,207 @@ const OWNER_EMAIL='madovaniofficial26@gmail.com';
 const WORKER_EMAIL='harisinghbavakuda@gmail.com';
 const allowedEmails=new Set([OWNER_EMAIL,WORKER_EMAIL]);
 
-let c='oil';const O=['Mustard / सरसों','Groundnut / मूँगफली','Sesame / तिल'],S=['Red Chilli Powder / लाल मिर्च पाउडर','Turmeric Powder / हल्दी पाउडर','Coriander Powder / धनिया पाउडर','Garam Masala / गरम मसाला','Chaas Masala / छाछ मसाला','Chai Masala / चाय मसाला','Doodh Masala / दूध मसाला'];const n=i=>+document.getElementById(i).value||0;
-function today(){let d=new Date;document.getElementById('date').value=new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
-function filteredEntries(){const d=reportDate.value,p=reportPeriod.value;return entriesNow().filter(e=>!d||p==='all'||(p==='day'?e.date===d:String(e.date).slice(0,7)===d.slice(0,7)))}
-async function deleteEntry(id){if(currentRole!=='owner'||!confirm('Delete this entry?'))return;try{await deleteDoc(doc(db,'productionEntries',id))}catch(e){alert('Delete failed: '+e.message)}}
-window.deleteEntry=deleteEntry;reportDate.addEventListener('change',render);reportPeriod.addEventListener('change',render);
-window.cat=cat;window.prod=prod;window.save=save;window.resetF=resetF;window.csv=csv;window.clearAll=clearAll;window.editEntry=editEntry;
-today();cat('oil');render();if('serviceWorker'in navigator)navigator.serviceWorker.register('./service-worker.js').catch(()=>{});
+let c='oil';
+const O=['Mustard / सरसों','Groundnut / मूँगफली','Sesame / तिल'];
+const S=['Red Chilli Powder / लाल मिर्च पाउडर','Turmeric Powder / हल्दी पाउडर','Coriander Powder / धनिया पाउडर','Garam Masala / गरम मसाला','Chaas Masala / छाछ मसाला','Chai Masala / चाय मसाला','Doodh Masala / दूध मसाला'];
+const n=id=>+document.getElementById(id).value||0;
+
+function today(){
+  const d=new Date();
+  document.getElementById('date').value=new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+}
+function parseHM(v){
+  v=String(v||'').trim();
+  if(!v)return 0;
+  const a=v.split(':');
+  if(a.length===1)return (+a[0]||0)*60;
+  return (+a[0]||0)*60+Math.min(59,(+a[1]||0));
+}
+function fmtHM(m){
+  m=Math.round(Number(m)||0);
+  return Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m';
+}
+function cat(x){
+  c=x;
+  to.classList.toggle('on',x==='oil');
+  ts.classList.toggle('on',x==='spice');
+  oil.classList.toggle('hide',x!=='oil');
+  spice.classList.toggle('hide',x!=='spice');
+  bagRow.style.display=x==='oil'?'block':'none';
+  p.innerHTML='';
+  (x==='oil'?O:S).forEach(v=>p.add(new Option(v,v)));
+  calc();
+}
+function prod(){calc();}
+function calc(){
+  if(c==='oil'){
+    const used=n('oi'),bag=n('bagWeight'),bal=bag-used,m=parseHM(runTimeHM.value);
+    bagTotal.textContent=bag.toFixed(3);
+    seedUsed.textContent=used.toFixed(3);
+    bagBalance.textContent=bal.toFixed(3);
+    runSummary.textContent=fmtHM(m);
+    return {i:used,o:n('ok'),w:n('kh'),bagWeight:bag,bagBalance:bal,runMinutes:m};
+  }
+  const i=n('si'),o=n('pow'),w=n('stem')+n('sw')+n('ow'),lo=i-o-w,m=parseHM(spiceRunTimeHM.value);
+  yp.textContent=(i?o/i*100:0).toFixed(2);
+  vw.textContent=w.toFixed(3);
+  sl.textContent=lo.toFixed(3);
+  return {i,o,w,lo,runMinutes:m};
+}
+
+document.querySelectorAll('input,select').forEach(e=>e.addEventListener('input',calc));
+
+const get=()=>{try{return JSON.parse(localStorage.getItem('madovaniProductionApp')||'[]')}catch(e){return[]}};
+const put=a=>{localStorage.setItem('madovaniProductionApp',JSON.stringify(a));render()};
+
+async function save(){
+  const d=calc();
+  let e;
+  if(c==='oil'){
+    if(!d.bagWeight)return alert('बोरी का कुल वजन डालें।');
+    if(!d.i)return alert('आज इस्तेमाल हुआ बीज डालें।');
+    if(!d.o)return alert('निकला तेल डालें।');
+    if(!d.w)return alert('निकली खल डालें।');
+    if(d.bagBalance<0)return alert('इस्तेमाल बीज बोरी के कुल वजन से ज्यादा है।');
+    e={date:date.value,cat:'oil',product:p.value,notes:notes.value,bagWeight:d.bagWeight,i:d.i,o:d.o,oilKg:d.o,w:d.w,bagBalance:d.bagBalance,runMinutes:d.runMinutes,enteredBy:currentUser?currentUser.email:'local'};
+  }else{
+    if(!d.i)return alert('Raw Input डालें।');
+    if(!d.o)return alert('Final Product डालें।');
+    e={date:date.value,cat:'spice',product:p.value,notes:notes.value,i:d.i,o:d.o,w:d.w,lo:d.lo,runMinutes:d.runMinutes,stem:n('stem'),seedsRemoved:n('sw'),otherWaste:n('ow'),enteredBy:currentUser?currentUser.email:'local'};
+  }
+  if(currentUser){
+    try{
+      if(editingId){
+        if(currentRole!=='owner')return alert('Only Owner can edit saved entries.');
+        await updateDoc(doc(db,'productionEntries',editingId),{...e,updatedAt:serverTimestamp(),updatedBy:currentUser.email});
+        editingId=null;
+        saveBtn.textContent='Save Entry / सेव करें';
+        alert('Entry updated ✓');
+      }else{
+        await addDoc(collection(db,'productionEntries'),{...e,createdAt:serverTimestamp(),uid:currentUser.uid});
+        alert('Production saved ✓');
+      }
+    }catch(err){
+      console.error(err);
+      alert('Cloud save/update failed: '+err.message);
+    }
+  }else{
+    const a=get();a.unshift(e);put(a);alert('Local entry saved ✓');
+  }
+}
+
+function entriesNow(){return cloudEntries!==null?cloudEntries:get();}
+function filteredEntries(){
+  const d=reportDate.value,pd=reportPeriod.value;
+  return entriesNow().filter(e=>!d||pd==='all'||(pd==='day'?e.date===d:String(e.date).slice(0,7)===d.slice(0,7)));
+}
+function render(){
+  const a=filteredEntries();
+  reportSummary.textContent=a.length+' entries • '+a.reduce((t,e)=>t+Number(e.i||0),0).toFixed(3)+' kg input • '+Math.round(a.reduce((t,e)=>t+Number(e.runMinutes||0),0))+' min machine';
+  rows.innerHTML=a.map(e=>{
+    const tm=e.runMinutes?fmtHM(e.runMinutes):'';
+    const act=currentRole==='owner'&&e.id?'<td><button class="btn secondary" style="padding:7px 10px;font-size:12px" onclick="editEntry(\''+e.id+'\')">Edit</button> <button class="btn danger" onclick="deleteEntry(\''+e.id+'\')">Delete</button></td>':'<td class="adminOnly"></td>';
+    const bal=e.cat==='oil'?(e.bagBalance!=null?Number(e.bagBalance):Math.max(0,Number(e.bagWeight||0)-Number(e.i||0))):0;
+    return '<tr><td>'+e.date+'</td><td>'+String(e.product||'').split(' / ')[0]+'</td><td>'+Number(e.i||0).toFixed(3)+'</td><td>'+Number(e.oilKg??e.o??0).toFixed(3)+'</td><td>'+Number(e.w||0).toFixed(3)+'</td><td>'+tm+'</td><td>'+(e.cat==='oil'?bal.toFixed(3):'-')+'</td>'+act+'</tr>';
+  }).join('');
+}
+function editEntry(id){
+  if(currentRole!=='owner')return alert('Only Owner can edit saved entries.');
+  const e=(cloudEntries||[]).find(x=>x.id===id);
+  if(!e)return alert('Entry not found.');
+  editingId=id;
+  cat(e.cat||'oil');
+  p.value=e.product||p.value;
+  date.value=e.date||'';
+  notes.value=e.notes||'';
+  if(e.cat==='oil'){
+    bagWeight.value=e.bagWeight??'';
+    oi.value=e.i??'';
+    ok.value=e.oilKg??e.o??'';
+    kh.value=e.w??'';
+    runTimeHM.value=e.runMinutes?Math.floor(e.runMinutes/60)+':'+String(e.runMinutes%60).padStart(2,'0'):'';
+  }else{
+    si.value=e.i??'';
+    pow.value=e.o??'';
+    stem.value=e.stem??0;
+    sw.value=e.seedsRemoved??0;
+    ow.value=e.otherWaste??e.w??0;
+    spiceRunTimeHM.value=e.runMinutes?Math.floor(e.runMinutes/60)+':'+String(e.runMinutes%60).padStart(2,'0'):'';
+  }
+  saveBtn.textContent='Update Entry / बदलाव सेव करें';
+  calc();
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+function resetF(){
+  editingId=null;
+  saveBtn.textContent='Save Entry / सेव करें';
+  ['notes','bagWeight','oi','ok','kh','runTimeHM','si','pow','stem','sw','ow','spiceRunTimeHM'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  today();
+  calc();
+}
+function csv(){
+  const a=filteredEntries();
+  if(!a.length)return alert('Saved entries नहीं हैं।');
+  const r=[['Date','Category','Product','Input kg','Output kg','Waste/Khal kg','Run Minutes','Bag Weight kg','Bag Balance kg','Notes'],...a.map(e=>[e.date,e.cat,e.product,e.i||0,e.oilKg??e.o??0,e.w||0,e.runMinutes||0,e.bagWeight||0,e.bagBalance||0,e.notes||''])];
+  const s=r.map(x=>x.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\n');
+  const q=document.createElement('a');q.href=URL.createObjectURL(new Blob([s],{type:'text/csv'}));q.download='Madovani_Daily_Production.csv';q.click();
+}
+async function clearAll(){
+  if(currentUser&&currentRole!=='owner')return;
+  if(!confirm('सभी saved entries delete करें?'))return;
+  if(currentUser){
+    try{
+      const snap=await getDocs(collection(db,'productionEntries'));
+      await Promise.all(snap.docs.map(x=>deleteDoc(doc(db,'productionEntries',x.id))));
+    }catch(err){alert('Cloud delete failed.')}
+  }
+  localStorage.removeItem('madovaniProductionApp');render();
+}
+async function deleteEntry(id){
+  if(currentRole!=='owner'||!confirm('Delete this entry?'))return;
+  try{await deleteDoc(doc(db,'productionEntries',id))}catch(e){alert('Delete failed: '+e.message)}
+}
+
+const emailEl=document.getElementById('authEmail'),passEl=document.getElementById('authPass'),loginBtn=document.getElementById('loginBtn'),signupBtn=document.getElementById('signupBtn'),logoutBtn=document.getElementById('logoutBtn'),uploadLocalBtn=document.getElementById('uploadLocalBtn'),cloudStatus=document.getElementById('cloudStatus');
+loginBtn.onclick=async()=>{try{await signInWithEmailAndPassword(auth,emailEl.value.trim(),passEl.value)}catch(e){alert('Login failed: '+e.message)}};
+if(signupBtn)signupBtn.onclick=async()=>alert('New account creation is disabled.');
+logoutBtn.onclick=()=>signOut(auth);
+uploadLocalBtn.onclick=async()=>{
+  if(currentRole!=='owner')return alert('Only Owner can upload local data.');
+  const a=get();if(!a.length)return alert('Local entries नहीं हैं।');
+  if(!confirm(a.length+' local entries cloud में upload करें?'))return;
+  try{for(const e of a)await addDoc(collection(db,'productionEntries'),{...e,createdAt:serverTimestamp(),uid:currentUser.uid});alert('Local data uploaded ✓')}catch(e){alert('Upload failed: '+e.message)}
+};
+function applyRoleUI(){
+  const isOwner=currentRole==='owner';
+  document.querySelectorAll('.adminOnly').forEach(el=>el.style.display=isOwner?'inline-block':'none');
+  uploadLocalBtn.style.display=isOwner?'inline-block':'none';
+}
+onAuthStateChanged(auth,user=>{
+  currentUser=user;
+  if(unsubCloud){unsubCloud();unsubCloud=null}
+  if(user){
+    const em=(user.email||'').toLowerCase();
+    if(!allowedEmails.has(em)){signOut(auth);alert('This account is not authorized for Madovani Production.');return;}
+    currentRole=em===OWNER_EMAIL?'owner':'worker';
+    cloudStatus.textContent='Cloud: Connected as '+user.email+(currentRole==='worker'?' • Worker':' • Owner');
+    cloudStatus.className='status ok';
+    loginBtn.style.display='none';logoutBtn.style.display='inline-block';uploadLocalBtn.style.display=currentRole==='owner'?'inline-block':'none';emailEl.style.display='none';passEl.style.display='none';
+    applyRoleUI();
+    const q=query(collection(db,'productionEntries'),orderBy('createdAt','desc'));
+    unsubCloud=onSnapshot(q,snap=>{cloudEntries=snap.docs.map(d=>({id:d.id,...d.data()}));render()},err=>{console.error(err);cloudStatus.textContent='Cloud connected, but Firestore access is blocked.';cloudStatus.className='status warn';cloudEntries=null;render()});
+  }else{
+    currentRole='guest';cloudEntries=null;
+    cloudStatus.textContent='Cloud: Not connected — local entries still work.';cloudStatus.className='status warn';
+    loginBtn.style.display='inline-block';logoutBtn.style.display='none';uploadLocalBtn.style.display='none';emailEl.style.display='block';passEl.style.display='block';
+    render();
+  }
+});
+
+reportDate.addEventListener('change',render);
+reportPeriod.addEventListener('change',render);
+window.cat=cat;window.prod=prod;window.save=save;window.resetF=resetF;window.csv=csv;window.clearAll=clearAll;window.editEntry=editEntry;window.deleteEntry=deleteEntry;
+
+today();cat('oil');render();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('./service-worker.js').catch(()=>{});
 </script></body></html>
